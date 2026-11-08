@@ -5,7 +5,7 @@ pillow>=10
 requests>=2.31
 numpy
 pandas
-streamlit>=1.43          # chat_input avec pièce jointe
+streamlit>=1.46          # chat_input avec pièce jointe, thème de la barre latérale
 langchain-core>=0.3
 langchain-ollama>=0.3
 langgraph>=0.2
