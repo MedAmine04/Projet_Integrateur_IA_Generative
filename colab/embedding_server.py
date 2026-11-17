@@ -29,18 +29,37 @@ class ImageIn(BaseModel):
 
 
 class BgeM3:
-    """BGE-M3 (dense, 1024 dimensions) via sentence-transformers."""
+    """BGE-M3 (dense, 1024 dimensions) chargé directement avec `transformers` : vecteur du jeton [CLS], normalisé.
+    (On évite sentence-transformers : ses versions récentes échouent sur le chargement du tokenizer de ce modèle.)"""
     name, dim = TEXT_MODEL, 1024
 
-    def __init__(self, device: str):
-        from sentence_transformers import SentenceTransformer
-        self.model = SentenceTransformer(TEXT_MODEL, device=device)
-        self.model.max_seq_length = 1024
+    def __init__(self, device: str, model_id: str = TEXT_MODEL):
+        import torch
+        from transformers import AutoModel, AutoTokenizer
+        self.torch, self.device = torch, device
+        try:
+            self.tokenizer = AutoTokenizer.from_pretrained(model_id)
+        except Exception:      # repli : BGE-M3 est un XLM-RoBERTa
+            from transformers import XLMRobertaTokenizerFast
+            self.tokenizer = XLMRobertaTokenizerFast.from_pretrained(model_id)
+        self.model = AutoModel.from_pretrained(model_id, use_safetensors=True)   # un seul fichier de poids téléchargé (≈ 2,3 Go)
         if device == "cuda":
-            self.model.half()
+            self.model = self.model.half()
+        self.model = self.model.to(device).eval()
 
-    def encode(self, texts: list[str]) -> list[list[float]]:
-        return self.model.encode(texts, batch_size=16, normalize_embeddings=True, convert_to_numpy=True).tolist()
+    def encode(self, texts: list[str], batch_size: int = 16) -> list[list[float]]:
+        order = sorted(range(len(texts)), key=lambda i: len(texts[i]))     # textes de longueur voisine par lot : moins de bourrage
+        out: list = [None] * len(texts)
+        with self.torch.no_grad():
+            for i in range(0, len(order), batch_size):
+                idx = order[i:i + batch_size]
+                batch = self.tokenizer([texts[j] for j in idx], padding=True, truncation=True, max_length=1024,
+                                       return_tensors="pt").to(self.device)
+                cls = self.model(**batch).last_hidden_state[:, 0].float()
+                vecs = self.torch.nn.functional.normalize(cls, dim=-1).cpu().tolist()
+                for j, v in zip(idx, vecs):
+                    out[j] = v
+        return out
 
 
 class Clip:
