@@ -8,6 +8,8 @@ from __future__ import annotations
 import base64
 import hmac
 import io
+import json
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -28,21 +30,57 @@ class ImageIn(BaseModel):
     image_b64: str = Field(max_length=MAX_IMAGE_B64)
 
 
+BGE_FILES = ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json",
+             "sentencepiece.bpe.model"]
+
+
+def ensure_model(model_id: str = TEXT_MODEL, download=None) -> str:
+    """Télécharge uniquement les fichiers nécessaires et RE-TÉLÉCHARGE ceux qui sont vides ou corrompus
+    (un téléchargement interrompu laisse parfois un fichier tronqué dans le cache, ex. tokenizer.json illisible)."""
+    if download is None:
+        from huggingface_hub import snapshot_download as download
+    path = Path(download(model_id, allow_patterns=BGE_FILES))
+
+    def broken() -> list[str]:
+        bad = []
+        for name in BGE_FILES:
+            f = path / name
+            if not f.is_file() or f.stat().st_size == 0:
+                bad.append(name)
+            elif name.endswith(".json"):
+                try:
+                    json.loads(f.read_text(encoding="utf-8"))
+                except ValueError:
+                    bad.append(name)
+        return bad
+
+    bad = broken()
+    if bad:
+        print("Fichiers incomplets, nouveau téléchargement :", bad)
+        for name in bad:
+            (path / name).unlink(missing_ok=True)
+        path = Path(download(model_id, allow_patterns=bad, force_download=True))
+        bad = broken()
+        if bad:
+            raise RuntimeError(f"Fichiers du modèle toujours invalides : {bad}")
+    return str(path)
+
+
 class BgeM3:
-    """BGE-M3 (dense, 1024 dimensions) chargé directement avec `transformers` : vecteur du jeton [CLS], normalisé.
-    (On évite sentence-transformers : ses versions récentes échouent sur le chargement du tokenizer de ce modèle.)"""
+    """BGE-M3 (dense, 1024 dimensions) chargé directement avec `transformers` : vecteur du jeton [CLS], normalisé."""
     name, dim = TEXT_MODEL, 1024
 
-    def __init__(self, device: str, model_id: str = TEXT_MODEL):
+    def __init__(self, device: str, model_id: str = TEXT_MODEL, local_dir: str | None = None):
         import torch
         from transformers import AutoModel, AutoTokenizer
         self.torch, self.device = torch, device
+        path = local_dir or ensure_model(model_id)
         try:
-            self.tokenizer = AutoTokenizer.from_pretrained(model_id)
+            self.tokenizer = AutoTokenizer.from_pretrained(path)
         except Exception:      # repli : BGE-M3 est un XLM-RoBERTa
             from transformers import XLMRobertaTokenizerFast
-            self.tokenizer = XLMRobertaTokenizerFast.from_pretrained(model_id)
-        self.model = AutoModel.from_pretrained(model_id, use_safetensors=True)   # un seul fichier de poids téléchargé (≈ 2,3 Go)
+            self.tokenizer = XLMRobertaTokenizerFast.from_pretrained(path)
+        self.model = AutoModel.from_pretrained(path, use_safetensors=True)
         if device == "cuda":
             self.model = self.model.half()
         self.model = self.model.to(device).eval()
