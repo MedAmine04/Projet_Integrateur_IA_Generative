@@ -30,7 +30,7 @@ class ImageIn(BaseModel):
     image_b64: str = Field(max_length=MAX_IMAGE_B64)
 
 
-BGE_FILES = ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json",
+BGE_FILES = ["config.json", "pytorch_model.bin", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json",
              "sentencepiece.bpe.model"]
 
 
@@ -46,6 +46,8 @@ def ensure_model(model_id: str = TEXT_MODEL, download=None) -> str:
         for name in BGE_FILES:
             f = path / name
             if not f.is_file() or f.stat().st_size == 0:
+                bad.append(name)
+            elif name == "pytorch_model.bin" and f.stat().st_size < 2_000_000_000:     # poids ≈ 2,27 Go : plus petit = tronqué
                 bad.append(name)
             elif name.endswith(".json"):
                 try:
@@ -80,7 +82,7 @@ class BgeM3:
         except Exception:      # repli : BGE-M3 est un XLM-RoBERTa
             from transformers import XLMRobertaTokenizerFast
             self.tokenizer = XLMRobertaTokenizerFast.from_pretrained(path)
-        self.model = AutoModel.from_pretrained(path, use_safetensors=True)
+        self.model = AutoModel.from_pretrained(path, use_safetensors=False)
         if device == "cuda":
             self.model = self.model.half()
         self.model = self.model.to(device).eval()
