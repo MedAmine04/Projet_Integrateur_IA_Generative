@@ -60,11 +60,15 @@ def ensure_model(model_id: str = TEXT_MODEL, download=None) -> str:
     if bad:
         print("Fichiers incomplets, nouveau téléchargement :", bad)
         for name in bad:
+            f = path / name
+            print("  ", name, "existe" if f.exists() else "absent", f.stat().st_size if f.exists() else "")
+        for name in bad:
             (path / name).unlink(missing_ok=True)
         path = Path(download(model_id, allow_patterns=bad, force_download=True))
         bad = broken()
         if bad:
-            raise RuntimeError(f"Fichiers du modèle toujours invalides : {bad}")
+            info = {n: ((path / n).stat().st_size if (path / n).exists() else None) for n in bad}
+            raise RuntimeError(f"Fichiers du modèle toujours invalides (taille en octets) : {info}")
     return str(path)
 
 
