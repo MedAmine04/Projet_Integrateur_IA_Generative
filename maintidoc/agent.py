@@ -179,6 +179,11 @@ def _text(content) -> str:
     return content if isinstance(content, str) else "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in content)
 
 
+NUDGE = ("Rédige maintenant ta réponse finale en français, de façon claire et concise, uniquement à partir des passages "
+         "obtenus, en citant les références [1], [2]… Si les passages ne répondent pas à la question, dis-le explicitement.")
+FALLBACK_INTRO = "La réponse n'a pas pu être rédigée automatiquement ; voici les passages les plus pertinents du document :"
+
+
 class Assistant:
     """Une conversation : mémoire (par thread_id), outils liés au périmètre de documents choisi."""
 
@@ -197,27 +202,36 @@ class Assistant:
         self.book.items.clear()     # les outils partagent cet objet : on le vide en place pour la nouvelle question
         run = AgentRun("")
         cfg = {"configurable": {"thread_id": self.thread_id}, "recursion_limit": max_steps * 2 + 1}
-        for update in self.graph.stream({"messages": [HumanMessage(content=content)]}, stream_mode="updates", config=cfg):
-            for out in update.values():
-                for m in out.get("messages", []):
-                    step = None
-                    if isinstance(m, AIMessage):
-                        if m.tool_calls:
-                            for tc in m.tool_calls:
-                                step = {"kind": "action", "name": tc["name"], "args": tc["args"]}
-                                run.steps.append(step)
-                                if on_step:
-                                    on_step(step)
-                            step = None
-                        else:
-                            run.answer = _text(m.content).strip()
-                            step = {"kind": "final"}
-                    elif isinstance(m, ToolMessage):
-                        step = {"kind": "observation", "content": _text(m.content)}
-                    if step:
-                        run.steps.append(step)
-                        if on_step:
-                            on_step(step)
+
+        def play(message: str) -> None:
+            for update in self.graph.stream({"messages": [HumanMessage(content=message)]}, stream_mode="updates", config=cfg):
+                for out in update.values():
+                    for m in out.get("messages", []):
+                        step = None
+                        if isinstance(m, AIMessage):
+                            if m.tool_calls:
+                                for tc in m.tool_calls:
+                                    step = {"kind": "action", "name": tc["name"], "args": tc["args"]}
+                                    run.steps.append(step)
+                                    if on_step:
+                                        on_step(step)
+                                step = None
+                            else:
+                                run.answer = _text(m.content).strip()
+                                step = {"kind": "final"}
+                        elif isinstance(m, ToolMessage):
+                            step = {"kind": "observation", "content": _text(m.content)}
+                        if step:
+                            run.steps.append(step)
+                            if on_step:
+                                on_step(step)
+
+        play(content)
+        if not run.answer:       # le modèle s'est arrêté sans rédiger : on lui demande explicitement de conclure
+            play(NUDGE)
+        if not run.answer and self.book.items:      # dernier recours : présenter les passages trouvés plutôt qu'une réponse vide
+            run.answer = FALLBACK_INTRO + "\n\n" + "\n\n".join(
+                f"[{n}] {h.doc}, p.{h.page} : {h.text[:350].rstrip()}…" for n, h in self.book.ordered()[:3])
         run.sources = self.book.ordered()
         run.cited = sorted({int(n) for n in re.findall(r"\[(\d{1,2})\]", run.answer)} & {n for n, _ in run.sources})
         return run

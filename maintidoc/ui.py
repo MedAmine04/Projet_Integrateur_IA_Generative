@@ -15,7 +15,11 @@ CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 html, body, [class*="css"], .stApp { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
-#MainMenu, footer, .stDeployButton, [data-testid="stToolbar"] { visibility: hidden; height: 0; }
+#MainMenu, footer, .stDeployButton { visibility: hidden; height: 0; }
+/* bouton pour rouvrir la barre latérale (document, options) quand elle a été repliée */
+[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"] { visibility: visible !important; opacity: 1 !important; }
+[data-testid="stExpandSidebarButton"] { background:#0B1220; border-radius:10px; }
+[data-testid="stExpandSidebarButton"] svg, [data-testid="stExpandSidebarButton"] span { color:#fff; fill:#fff; }
 [data-testid="stHeader"] { background: transparent; }
 .block-container { padding-top: 1.2rem; max-width: 1080px; }
 
