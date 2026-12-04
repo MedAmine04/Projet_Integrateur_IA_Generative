@@ -1,4 +1,5 @@
 """MaintiDoc — interface de chat. Lancement depuis la racine du projet :  streamlit run app.py"""
+import logging
 import uuid
 from pathlib import Path
 
@@ -19,6 +20,22 @@ STEP_LABELS = {"search_text": "Recherche dans les textes…", "search_tables": "
 SUGGESTIONS = ["Que signifie un voyant orange au tableau de bord ?", "Comment vérifier le niveau d'huile moteur ?",
                "Quelles sont les pressions de pneus recommandées ?"]
 RENDER_MODES = {"Détection automatique": "auto", "Toutes les pages": "all", "Aucune": "none"}
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("maintidoc")
+
+
+def diagnose(exc: Exception) -> str:
+    """Cause probable en une ligne (sans adresse ni nom de modèle) pour guider l'utilisateur."""
+    name, msg = type(exc).__name__.lower(), str(exc).lower()
+    if "timeout" in name or "timed out" in msg or "524" in msg or "504" in msg:
+        return "_Cause probable : délai dépassé (le modèle de génération démarre ou est surchargé). Réessayez dans une minute._"
+    if "404" in msg or "not found" in msg:
+        return "_Cause probable : le modèle de génération n'est pas disponible sur le serveur de calcul (téléchargement non terminé ?)._"
+    if "connect" in name or "connect" in msg or "refused" in msg or "502" in msg or "530" in msg or "1033" in msg:
+        return "_Cause probable : adresse du serveur de calcul périmée. Recopiez le bloc .env affiché par Colab, puis relancez l'application._"
+    return f"_Type d'erreur : {type(exc).__name__} (détail dans le terminal)._"
+
+
 UNAVAILABLE = "Le service d'analyse est momentanément indisponible. Vérifiez que le serveur de calcul est démarré, puis réessayez."
 
 
@@ -238,12 +255,10 @@ if text or files:
             box.update(label="Réponse prête", state="complete")
             reply = {"role": "assistant", "text": run.answer or "Je n'ai pas pu formuler de réponse. Reformulez votre question.",
                      "sources": [(n, h.as_dict()) for n, h in run.sources], "cited": run.cited, "steps": run.steps}
-        except (ServiceUnavailable, ConnectionError):
+        except Exception as exc:
+            log.exception("Échec de la question")       # détail complet dans le terminal où tourne Streamlit
             box.update(label="Service indisponible", state="error")
-            reply = {"role": "assistant", "text": UNAVAILABLE, "sources": [], "cited": [], "steps": []}
-        except Exception:
-            box.update(label="Erreur", state="error")
-            reply = {"role": "assistant", "text": UNAVAILABLE, "sources": [], "cited": [], "steps": []}
+            reply = {"role": "assistant", "text": UNAVAILABLE + "\n\n" + diagnose(exc), "sources": [], "cited": [], "steps": []}
         ss.messages.append(reply)
         render_message(reply)
 
