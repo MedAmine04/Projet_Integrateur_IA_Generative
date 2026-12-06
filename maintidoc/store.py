@@ -98,6 +98,20 @@ class VectorStore:
                 return []
         return _to_hits(res, "image")
 
+    def outline(self, doc_ids=None, max_sections: int = 14) -> str:
+        """Description courte des documents consultables (noms, pages, grandes sections) pour orienter l'agent."""
+        where = _where(doc_ids, None)
+        metas = self.text.get(where=where, include=["metadatas"])["metadatas"] if self.text.count() else []
+        docs: dict[str, dict] = {}
+        for m in sorted(metas, key=lambda m: (m["doc"], int(m["page"]))):
+            d = docs.setdefault(m["doc"], {"pages": 0, "sections": []})
+            d["pages"] = max(d["pages"], int(m["page"]))
+            sec = (m.get("section") or "").strip()
+            if sec and sec not in d["sections"] and len(d["sections"]) < max_sections:
+                d["sections"].append(sec[:60])
+        return "\n".join(f"- {name} ({d['pages']} pages) ; sections : " + (" | ".join(d["sections"]) or "non détectées")
+                         for name, d in docs.items())
+
     def counts(self, doc_id: str | None = None) -> dict:
         w = {"doc_id": doc_id} if doc_id else None
         kinds = {}

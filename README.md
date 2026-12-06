@@ -34,7 +34,6 @@ flowchart LR
 ```
 - **Sur votre PC** : le code, l'interface, la base ChromaDB (`artifacts/chroma`), les images extraites, les commits Git.
 - **Sur Google Colab** : les modèles lourds (génération, analyse d'images, embeddings). Colab ne conserve aucune donnée du projet.
-- **Sur Google Drive** : les poids des modèles, téléchargés **une seule fois** (`Mon Drive/MaintiDoc/models`).
 
 ### Ce que contient la base
 | | Passage de texte | Tableau | Figure |
@@ -55,8 +54,8 @@ de recherche sont abrégés. Les sources affichées proviennent **des résultats
 ## Installation
 
 ### 1. Serveur de calcul (Google Colab, une fois par session)
-1. Ouvrez `colab/serveur_de_calcul.ipynb` dans Colab, choisissez un **GPU T4**, puis *Exécution → Tout exécuter* et autorisez l'accès à Google Drive.
-2. Au premier lancement, les modèles (≈ 13 Go) sont téléchargés dans `Mon Drive/MaintiDoc/models` ; ensuite ils sont réutilisés (lecture depuis Drive, copie locale rapide pour Ollama).
+1. Ouvrez `colab/serveur_de_calcul.ipynb` dans Colab, choisissez un **GPU T4**, puis *Exécution → Tout exécuter* (aucun accès à Google Drive n'est nécessaire).
+2. À chaque session, les modèles (≈ 13 Go) sont téléchargés sur le disque temporaire de Colab (5 à 10 minutes) ; rien n'est stocké sur votre Drive.
 3. À la fin, le notebook affiche un bloc à copier dans votre fichier `.env`. **Les adresses changent à chaque session.**
 
 ### 2. Application (votre PC)

@@ -25,7 +25,8 @@ class Services:
         from langchain_ollama import ChatOllama
         llm = ChatOllama(model=self.settings.llm_model, base_url=self.settings.ollama_url, temperature=0, num_ctx=8192,
                          client_kwargs={"timeout": 240})      # le premier appel peut attendre le chargement du modèle
-        return Assistant(llm, Retriever(self.compute, self.store, self.vision, scope), thread_id)
+        return Assistant(llm, Retriever(self.compute, self.store, self.vision, scope), thread_id,
+                         context=lambda: self.store.outline(scope()))
 
 
 def build_services() -> Services:
