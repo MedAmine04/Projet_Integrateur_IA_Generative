@@ -5,6 +5,7 @@ Chaque élément conserve sa provenance (document, page, section) : c'est ce qui
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 import statistics
 from collections import Counter
@@ -274,7 +275,7 @@ def extract_pdf(pdf_path: str | Path, out_dir: str | Path, render: Literal["auto
 
             for t, tab in enumerate(tables[n]):
                 try:
-                    md = tab.to_markdown(clean=True).strip()
+                    md = html.unescape(tab.to_markdown(clean=True)).replace("<br>", " ").strip()     # PyMuPDF échappe les apostrophes (&#x27;)
                 except Exception:
                     continue
                 if len(re.sub(r"[\s|:\-]", "", md)) < 15:

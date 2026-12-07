@@ -1,0 +1,34 @@
+{
+  "equipments": [
+    {"id": "MB-AMG-C43-01", "name": "Mercedes-AMG C 43 4MATIC — véhicule d'atelier", "family": "véhicule"},
+    {"id": "MB-AMG-C43-03", "name": "Mercedes-AMG C 43 4MATIC — véhicule de prêt", "family": "véhicule"},
+    {"id": "MB-AMG-C63-02", "name": "Mercedes-AMG C 63 — véhicule d'essai", "family": "véhicule"},
+    {"id": "MB-AMG-C63S-04", "name": "Mercedes-AMG C 63 S — véhicule de direction", "family": "véhicule"},
+    {"id": "MB-AMG-C63S-05", "name": "Mercedes-AMG C 63 S Coupé — véhicule de démonstration", "family": "véhicule"},
+    {"id": "MB-AMG-C43-06", "name": "Mercedes-AMG C 43 Cabriolet — véhicule de location", "family": "véhicule"}
+  ],
+  "interventions": [
+    {"equipment_id": "MB-AMG-C43-01", "date": "2026-06-04", "technician": "tech.amrani", "summary": "Révision périodique : vidange moteur, filtre à huile et filtre à air remplacés. Contrôle visuel des freins : conforme."},
+    {"equipment_id": "MB-AMG-C43-01", "date": "2026-08-19", "technician": "tech.benali", "summary": "Voyant de pression des pneus allumé au tableau de bord. Pression de la roue arrière gauche trop basse ; vis retrouvée dans le pneu, réparation effectuée et pression ajustée."},
+    {"equipment_id": "MB-AMG-C43-01", "date": "2026-10-02", "technician": "tech.amrani", "summary": "Voyant de pression des pneus réapparu après 600 km. Pression contrôlée sur les quatre roues : conforme. Capteur de la roue arrière gauche à surveiller."},
+    {"equipment_id": "MB-AMG-C43-01", "date": "2026-11-14", "technician": "tech.benali", "summary": "Bruit de grincement au freinage à froid. Plaquettes avant à 40 % d'usure, disques sans défaut. Nettoyage et graissage des étriers."},
+    {"equipment_id": "MB-AMG-C43-03", "date": "2026-07-11", "technician": "tech.benali", "summary": "Mise à jour du système multimédia et contrôle de la caméra de recul. Fonctionnement normal."},
+    {"equipment_id": "MB-AMG-C43-03", "date": "2026-09-23", "technician": "tech.amrani", "summary": "Message « Niveau de liquide de refroidissement trop bas ». Appoint effectué, aucune fuite visible, contrôle à renouveler sous 15 jours."},
+    {"equipment_id": "MB-AMG-C63-02", "date": "2026-05-28", "technician": "tech.amrani", "summary": "Contrôle avant essais sur circuit : freins, pneus, niveaux. Rien à signaler."},
+    {"equipment_id": "MB-AMG-C63-02", "date": "2026-09-09", "technician": "tech.benali", "summary": "Le mode de conduite RACE n'est pas proposé dans le menu AMG DYNAMIC SELECT. Contrôle des codes défaut : défaut intermittent du calculateur de suspension."},
+    {"equipment_id": "MB-AMG-C63-02", "date": "2026-10-27", "technician": "tech.amrani", "summary": "Défaut du calculateur de suspension réapparu. Connecteur nettoyé, défaut effacé, essai routier de 40 km OK."},
+    {"equipment_id": "MB-AMG-C63S-04", "date": "2026-06-30", "technician": "tech.benali", "summary": "Révision périodique et rotation des pneus. Pression réglée aux valeurs de la plaque du montant de porte."},
+    {"equipment_id": "MB-AMG-C63S-04", "date": "2026-10-15", "technician": "tech.amrani", "summary": "Voyant de température d'huile moteur orange après trajet autoroutier. Niveau d'huile conforme ; ventilateur de refroidissement contrôlé, fonctionnement normal."},
+    {"equipment_id": "MB-AMG-C63S-04", "date": "2026-11-20", "technician": "tech.benali", "summary": "Voyant de température d'huile réapparu en conduite sportive. Thermostat à contrôler, pièce commandée."},
+    {"equipment_id": "MB-AMG-C63S-05", "date": "2026-08-05", "technician": "tech.amrani", "summary": "Bruit sourd à l'arrière en roulant lentement. Silentblocs de l'échappement fendillés, remplacés."},
+    {"equipment_id": "MB-AMG-C63S-05", "date": "2026-11-02", "technician": "tech.benali", "summary": "Clapet d'échappement AMG Performance : fonctionnement saccadé. Commande contrôlée, connecteur oxydé nettoyé."},
+    {"equipment_id": "MB-AMG-C43-06", "date": "2026-07-22", "technician": "tech.amrani", "summary": "Capote du cabriolet : mouvement plus lent que d'habitude. Lubrification des guides effectuée."},
+    {"equipment_id": "MB-AMG-C43-06", "date": "2026-10-30", "technician": "tech.benali", "summary": "Voyant de pression des pneus allumé après un retour de location. Pression basse à l'avant droit, regonflage effectué."}
+  ],
+  "tickets": [
+    {"id": "TKT-0001", "equipment_id": "MB-AMG-C43-01", "title": "Voyant de pression des pneus récurrent", "description": "Le voyant de pression des pneus est revenu deux fois en deux mois. Capteur de la roue arrière gauche suspecté. À contrôler avec le diagnostic.", "status": "open", "created_by": "tech.amrani", "created_at": "2026-10-02 16:40:00"},
+    {"id": "TKT-0002", "equipment_id": "MB-AMG-C63-02", "title": "Défaut intermittent du calculateur de suspension", "description": "Mode RACE indisponible par intermittence. Défaut effacé le 27/10 mais à surveiller ; contrôle du faisceau à planifier.", "status": "open", "created_by": "tech.amrani", "created_at": "2026-10-27 11:05:00"},
+    {"id": "TKT-0003", "equipment_id": "MB-AMG-C63S-04", "title": "Thermostat d'huile moteur à remplacer", "description": "Voyant de température d'huile orange en conduite sportive. Pièce commandée, intervention à planifier dès réception.", "status": "open", "created_by": "tech.benali", "created_at": "2026-11-20 09:30:00"},
+    {"id": "TKT-0004", "equipment_id": "MB-AMG-C43-03", "title": "Appoint de liquide de refroidissement : contrôle à 15 jours", "description": "Contrôle du niveau à renouveler après l'appoint du 23/09. Aucune fuite constatée.", "status": "closed", "created_by": "tech.amrani", "created_at": "2026-09-23 15:10:00"}
+  ]
+}

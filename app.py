@@ -5,20 +5,26 @@ from pathlib import Path
 
 import streamlit as st
 
-from maintidoc import ui, uploads
+from maintidoc import uploads
 from maintidoc.colab_client import ServiceUnavailable
 from maintidoc.config import PDF_DIR
 from maintidoc.extraction import file_id
 from maintidoc.indexing import index_pdf
+from maintidoc.profiles import PROFILES
 from maintidoc.services import build_services
+from maintidoc import ui
 
 st.set_page_config(page_title="MaintiDoc", page_icon="🔧", layout="wide", initial_sidebar_state="expanded")
 st.markdown(ui.CSS, unsafe_allow_html=True)
 
 STEP_LABELS = {"search_text": "Recherche dans les textes…", "search_tables": "Consultation des tableaux…",
-               "search_figures": "Recherche de figures et de schémas…", "analyze_photo": "Analyse de la photo…"}
+               "search_figures": "Recherche de figures et de schémas…", "analyze_photo": "Analyse de la photo…",
+               "get_equipment_history": "Consultation de l'historique du véhicule…", "get_open_tickets": "Vérification des tickets ouverts…",
+               "propose_ticket": "Préparation du brouillon de ticket…"}
 SUGGESTIONS = ["Que signifie un voyant orange au tableau de bord ?", "Comment vérifier le niveau d'huile moteur ?",
                "Quelles sont les pressions de pneus recommandées ?"]
+VEHICLE_SUGGESTIONS = ["Que signifie ce voyant et est-ce déjà arrivé sur ce véhicule ?", "Quels tickets sont ouverts sur ce véhicule ?",
+                       "Prépare un ticket pour le dernier problème signalé"]
 RENDER_MODES = {"Détection automatique": "auto", "Toutes les pages": "all", "Aucune": "none"}
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("maintidoc")
@@ -70,17 +76,31 @@ ss.setdefault("thread", uuid.uuid4().hex)
 ss.setdefault("scope", {"ids": []})
 ss.setdefault("assistant", None)
 ss.setdefault("upload_n", 0)
+ss.setdefault("pending", None)      # brouillon de ticket en attente de validation humaine
+ss.setdefault("ctx", None)
 if "_select" in ss:                     # sélection programmée (après un téléversement), avant la création du widget
     ss["doc_name"] = ss.pop("_select")
 
 
 def new_conversation() -> None:
-    ss.messages, ss.assistant, ss.thread = [], None, uuid.uuid4().hex
+    ss.messages, ss.assistant, ss.thread, ss.pending = [], None, uuid.uuid4().hex, None
 
 
 # ------------------------------------------------------------------ barre latérale
 with st.sidebar:
     st.markdown(f'<div class="md-side-brand">{ui.LOGO.format(s=30)}<span>MaintiDoc</span></div>', unsafe_allow_html=True)
+    st.markdown('<div class="md-label">Maintenance</div>', unsafe_allow_html=True)
+    profile_id = st.selectbox("Utilisateur", list(PROFILES), format_func=lambda k: PROFILES[k].label, key="profile_id",
+                              label_visibility="collapsed")
+    profile = PROFILES[profile_id]
+    fleet = {e["id"]: e["name"] for e in services.maintenance_store.equipments(profile.equipments)}
+    if ss.get("vehicle_id") not in [None, *fleet]:
+        ss["vehicle_id"] = None                                 # le profil a changé : ce véhicule n'est plus dans son périmètre
+    vehicle = st.selectbox("Véhicule", [None, *fleet], key="vehicle_id", label_visibility="collapsed",
+                           format_func=lambda v: "Aucun véhicule" if v is None else f"{v} · {fleet[v]}")
+    if vehicle and profile.role == "viewer":
+        st.caption("Consultation seule : la création de ticket n'est pas autorisée pour ce profil.")
+
     st.markdown('<div class="md-label">Documentation</div>', unsafe_allow_html=True)
 
     pdfs = list_pdfs()
@@ -160,8 +180,16 @@ if ss["scope"]["ids"] != ([doc_id] if doc_id else []):
         new_conversation()
     ss["scope"]["ids"] = [doc_id] if doc_id else []
 
+# changement d'utilisateur ou de véhicule : nouvelle conversation (ni l'historique ni les droits ne doivent se mélanger)
+if ss["ctx"] != (profile_id, vehicle):
+    if ss["ctx"] is not None:
+        new_conversation()
+    ss["ctx"] = (profile_id, vehicle)
+
 # ------------------------------------------------------------------ zone principale
 st.markdown(ui.topbar(status["calcul"] and status["generation"], active.name if active else None), unsafe_allow_html=True)
+if vehicle:
+    st.markdown(ui.vehicle_html(vehicle, fleet[vehicle], profile.display), unsafe_allow_html=True)
 
 
 def render_sources(msg: dict) -> None:
@@ -183,6 +211,19 @@ def render_sources(msg: dict) -> None:
             grid(others)
 
 
+def render_maintenance(m: dict) -> None:
+    if m.get("history"):
+        with st.expander(f"Historique du véhicule ({len(m['history'])} interventions)"):
+            for h in m["history"]:
+                st.markdown(f"**{h['date']}** · {h['technician']} — {h['summary']}")
+    if m.get("tickets"):
+        with st.expander(f"Tickets ouverts ({len(m['tickets'])})"):
+            for t in m["tickets"]:
+                st.markdown(f"**{t['id']}** · {t['title']} — _{t['created_at'][:10]}_")
+    if m.get("draft"):
+        st.markdown(ui.draft_card_html(m["draft"], m.get("outcome", ""), m.get("ticket")), unsafe_allow_html=True)
+
+
 def render_message(msg: dict) -> None:
     if msg["role"] == "user":
         if msg.get("image") and Path(msg["image"]).is_file():
@@ -190,6 +231,8 @@ def render_message(msg: dict) -> None:
         st.markdown(msg["text"] or "_Photo envoyée_")
         return
     st.markdown(msg["text"])
+    if msg.get("maintenance"):
+        render_maintenance(msg["maintenance"])
     if msg.get("sources"):
         render_sources(msg)
     if show_trace and msg.get("steps"):
@@ -208,7 +251,8 @@ if not ss.messages:
                     '<p>Décrivez un symptôme, interrogez un tableau de valeurs, ou joignez la photo d\'un tableau de bord : '
                     'chaque réponse indique les pages de la documentation qui la justifient.</p></div>', unsafe_allow_html=True)
         if ready:
-            for col, suggestion in zip(st.columns(len(SUGGESTIONS)), SUGGESTIONS):
+            suggestions = VEHICLE_SUGGESTIONS if vehicle and profile.role != "viewer" else SUGGESTIONS
+            for col, suggestion in zip(st.columns(len(suggestions)), suggestions):
                 if col.button(suggestion, key=f"sg_{suggestion}"):
                     ss["queued"] = suggestion
                     st.rerun()
@@ -220,8 +264,29 @@ for m in ss.messages:
     with st.chat_message(m["role"], avatar=ui.USER_AVATAR if m["role"] == "user" else ui.ASSISTANT_AVATAR):
         render_message(m)
 
-prompt = st.chat_input("Posez votre question ou joignez une photo…", accept_file=True, file_type=["png", "jpg", "jpeg", "webp"],
-                       disabled=not ready)
+if ss.pending:
+    st.markdown('<div class="md-notice">Un brouillon de ticket attend votre décision. Relisez-le ci-dessus : le ticket créé sera '
+                'exactement ce contenu, et seulement si vous l\'approuvez.</div>', unsafe_allow_html=True)
+    ok_col, no_col, _ = st.columns([1.3, 1, 3])
+    decision = "approve" if ok_col.button("Approuver et créer le ticket", type="primary", key="approve") else (
+        "cancel" if no_col.button("Refuser", key="cancel") else None)
+    if decision:
+        with st.spinner("Traitement de votre décision…"):
+            try:
+                run = ss.assistant.resume(decision == "approve", ss.pending["content_hash"], profile.user_id)
+                ss.messages[ss.pending["msg_index"]]["maintenance"] = run.maintenance      # la carte du brouillon affiche le résultat
+                reply = {"role": "assistant", "text": run.answer, "sources": [(n, h.as_dict()) for n, h in run.sources],
+                         "cited": run.cited, "steps": run.steps}
+            except Exception as exc:
+                log.exception("Échec de la validation")
+                reply = {"role": "assistant", "text": UNAVAILABLE + "\n\n" + diagnose(exc), "sources": [], "cited": [], "steps": []}
+        ss.pending = None
+        ss.messages.append(reply)
+        st.rerun()
+
+prompt = st.chat_input("Validez ou refusez le brouillon de ticket pour continuer…" if ss.pending
+                       else "Posez votre question ou joignez une photo…", accept_file=True,
+                       file_type=["png", "jpg", "jpeg", "webp"], disabled=not ready or bool(ss.pending))
 queued = ss.pop("queued", None)
 text, files = (queued, []) if queued else ((prompt.text or "").strip(), list(prompt.files)) if prompt else ("", [])
 
@@ -243,7 +308,7 @@ if text or files:
         box = st.status("Recherche dans la documentation…", expanded=False)
         try:
             if ss.assistant is None:
-                ss.assistant = services.new_assistant(lambda: ss["scope"]["ids"] or None, ss.thread)
+                ss.assistant = services.new_assistant(lambda: ss["scope"]["ids"] or None, ss.thread, profile, vehicle)
 
             def on_step(step: dict) -> None:
                 if step["kind"] == "action":
@@ -252,15 +317,21 @@ if text or files:
                     box.update(label="Analyse des résultats…")
 
             run = ss.assistant.ask(text, photo, on_step=on_step)
-            box.update(label="Réponse prête", state="complete")
-            reply = {"role": "assistant", "text": run.answer or "Je n'ai pas pu formuler de réponse. Reformulez votre question.",
-                     "sources": [(n, h.as_dict()) for n, h in run.sources], "cited": run.cited, "steps": run.steps}
+            box.update(label="Brouillon à valider" if run.pending else "Réponse prête", state="complete")
+            default = ("J'ai préparé un brouillon de ticket. Relisez-le ci-dessous : rien n'est créé tant que vous ne l'avez pas approuvé."
+                       if run.pending else "Je n'ai pas pu formuler de réponse. Reformulez votre question.")
+            reply = {"role": "assistant", "text": run.answer or default, "sources": [(n, h.as_dict()) for n, h in run.sources],
+                     "cited": run.cited, "steps": run.steps, "maintenance": run.maintenance}
+            if run.pending:
+                ss.pending = {**run.pending, "msg_index": len(ss.messages)}
         except Exception as exc:
             log.exception("Échec de la question")       # détail complet dans le terminal où tourne Streamlit
             box.update(label="Service indisponible", state="error")
             reply = {"role": "assistant", "text": UNAVAILABLE + "\n\n" + diagnose(exc), "sources": [], "cited": [], "steps": []}
         ss.messages.append(reply)
         render_message(reply)
+    if ss.pending:
+        st.rerun()          # affiche les boutons d'approbation sous le brouillon
 
 st.markdown('<div class="md-foot">Les réponses s\'appuient uniquement sur la documentation sélectionnée et ne remplacent pas '
             'l\'avis d\'un technicien habilité. Vérifiez toujours les consignes de sécurité officielles.</div>', unsafe_allow_html=True)

@@ -9,3 +9,4 @@ streamlit>=1.46          # chat_input avec pièce jointe, thème de la barre lat
 langchain-core>=0.3
 langchain-ollama>=0.3
 langgraph>=0.2
+mcp>=2.0

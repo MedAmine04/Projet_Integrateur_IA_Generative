@@ -13,6 +13,8 @@ EXTRACT_DIR = ARTIFACTS / "extraction"
 UPLOAD_DIR = ARTIFACTS / "uploads"
 REGISTRY_FILE = ARTIFACTS / "documents.json"
 DESCRIPTIONS_CACHE = ARTIFACTS / "descriptions_cache.json"
+MAINTENANCE_DB = ARTIFACTS / "maintenance.db"      # base du service de maintenance simulé (historique, tickets, audit)
+SECRET_FILE = ARTIFACTS / "secret.key"             # secret de signature des jetons : jamais dans Git, jamais montré au modèle
 
 # Collections ChromaDB : un espace vectoriel par modèle d'embedding (on ne mélange jamais deux espaces)
 TEXT_COLLECTION = "text_bge_m3"        # passages, tableaux et descriptions de figures (1024 dimensions)
@@ -38,6 +40,24 @@ def load_env(path: Path | None = None) -> None:
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
                 os.environ.setdefault(k.strip(), v.strip())
+
+
+def load_secret() -> str:
+    """Secret de signature (variable MAINTIDOC_SECRET, sinon fichier généré une fois dans artifacts/)."""
+    load_env()
+    env = os.environ.get("MAINTIDOC_SECRET", "").strip()
+    if len(env) >= 16:
+        return env
+    if SECRET_FILE.is_file() and len(SECRET_FILE.read_text().strip()) >= 16:
+        return SECRET_FILE.read_text().strip()
+    import secrets
+    SECRET_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SECRET_FILE.write_text(secrets.token_urlsafe(48))
+    try:
+        SECRET_FILE.chmod(0o600)
+    except OSError:
+        pass
+    return SECRET_FILE.read_text().strip()
 
 
 @dataclass(frozen=True)

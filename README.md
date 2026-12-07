@@ -1,11 +1,13 @@
-# MaintiDoc — assistant documentaire de maintenance (V1 : RAG multimodal agentique)
+# MaintiDoc — assistant documentaire de maintenance (V1 : RAG multimodal agentique · V2 : MCP et tickets validés par un humain)
 
 MaintiDoc répond aux questions des techniciens de maintenance à partir de la documentation technique d'un véhicule ou d'une machine
 (texte, **tableaux**, **schémas et photographies**) et indique pour chaque réponse **le document et la page** qui la justifient.
 Il ne pilote aucun équipement et ne remplace pas un technicien habilité.
 
-> Cette version (V1) est la première étape du projet intégrateur « IA générative ». Les étapes suivantes (affinage d'un reranker,
-> MCP et tickets avec validation humaine, bot de messagerie, sécurité et déploiement) s'ajoutent à ce socle, version par version.
+> Le projet avance version par version. La **V1** est le RAG multimodal agentique ; la **V2** (Étape 3 de l'énoncé) y ajoute
+> l'orchestration agentique avec un serveur **MCP** : consultation de l'historique d'un véhicule et préparation de tickets,
+> **toujours validés par un humain**. L'affinage d'un reranker (Étape 2) n'est pas réalisé à ce stade ; le bot de messagerie,
+> la sécurité complète et le déploiement relèvent de la version suivante.
 
 ## Ce que fait la V1
 
@@ -51,6 +53,44 @@ procédures → texte ; photo jointe → analyse de la photo (description + figu
 sont insuffisants. La mémoire de conversation est conservée par session ; seuls les derniers échanges sont renvoyés au modèle et les anciens résultats
 de recherche sont abrégés. Les sources affichées proviennent **des résultats des outils**, numérotées comme dans la réponse (`[1]`, `[2]`…).
 
+## V2 — Orchestration agentique, MCP et validation humaine
+
+Le technicien choisit **son profil** et **un véhicule** dans le panneau de gauche. L'agent peut alors, en plus de la documentation,
+consulter l'historique du véhicule, vérifier les tickets ouverts et **proposer un brouillon de ticket**. Rien n'est créé sans clic d'approbation.
+
+```mermaid
+flowchart LR
+    U[Technicien] -->|question| M[mind : LLM + outils]
+    M -->|search_text / tables / figures / photo| D[(ChromaDB)]
+    M -->|get_equipment_history / get_open_tickets| C[client MCP]
+    M -->|propose_ticket| A{{approval : interrupt LangGraph}}
+    A -->|brouillon affiché| U
+    U -->|Approuver / Refuser + empreinte| A
+    A -->|jeton HMAC émis par le backend| C
+    C -->|stdio, jeton d'accès de l'utilisateur| S[Serveur MCP]
+    S --> DB[(SQLite : équipements, tickets, audit)]
+```
+
+| Outil MCP | Rôle | Contrôles côté serveur |
+|---|---|---|
+| `get_equipment_history(equipment_id)` | 10 dernières interventions | identité (jeton signé) → rôle → périmètre de véhicules → validation de l'identifiant → limite d'appels |
+| `get_open_tickets(equipment_id)` | tickets ouverts | idem |
+| `create_ticket(equipment_id, title, description, approval_token)` | crée un ticket | idem + jeton d'approbation lié à l'utilisateur et au contenu exact + **idempotence** |
+
+**Garanties de sécurité**
+- *Le modèle ne crée jamais de ticket.* Il appelle `propose_ticket`, qui ne fait que préparer un brouillon ; le graphe s'arrête (`interrupt`) jusqu'à la décision humaine.
+- *Le jeton d'approbation lie le contenu et l'utilisateur.* Signé en HMAC-SHA256 par le backend (secret inconnu du modèle), il contient l'empreinte du titre et de la description **exacts** affichés et l'identifiant de l'utilisateur ; une modification d'un caractère, un autre utilisateur ou une expiration (10 min) le rendent invalide. Le serveur MCP le revérifie.
+- *Le véhicule est fixé par la session*, pas par le modèle : les outils n'ont pas d'argument « équipement » ; l'identité voyage dans un jeton d'accès signé donné au serveur MCP.
+- *Idempotence.* Rejouer la même demande (double clic, nouvelle tentative) ne crée qu'un ticket (`duplicate=true`).
+- *Données ≠ instructions.* L'historique et les tickets sont nettoyés, tronqués et signalés comme données ; ils ne sont jamais interprétés comme des ordres.
+- *Droits.* Rôles `viewer` (lecture seule), `technician`, `admin` et périmètre de véhicules (un technicien peut être limité à certains véhicules) ; refus uniformes pour ne pas révéler l'existence d'un équipement.
+- *Journal d'audit* de chaque appel (utilisateur, outil, équipement, résultat) et limite de 30 appels par minute et par utilisateur.
+- *Garde-fous de l'agent.* Si le modèle répond sans consulter la documentation, la recherche est lancée automatiquement ; si l'utilisateur demande un ticket et que le modèle n'en propose pas, un brouillon déterministe est préparé (la validation humaine reste obligatoire).
+
+**Données** : `data/maintenance/seed.json` contient 6 véhicules Mercedes-AMG fictifs, leurs interventions et quelques tickets (base SQLite créée au premier lancement dans `artifacts/maintenance.db`). Les 4 profils (`maintidoc/profiles.py`) sont simulés ; un vrai annuaire relève de la version suivante.
+
+**Utilisation** : aucun nouveau service à lancer — l'application démarre elle-même le serveur MCP (processus `python -m maintidoc.maintenance.server`, par appel, avec le jeton de l'utilisateur). Le secret de signature est généré une fois dans `artifacts/secret.key` (ou fourni par `MAINTIDOC_SECRET`, 16 caractères minimum). Dans l'interface : choisir un profil et un véhicule, puis par exemple « *Le voyant de pression des pneus est allumé, est-ce déjà arrivé ? Prépare un ticket* ».
+
 ## Installation
 
 ### 1. Serveur de calcul (Google Colab, une fois par session)
@@ -78,8 +118,12 @@ maintidoc/
   store.py                   ChromaDB + registre des documents
   indexing.py                extraction → descriptions → embeddings → base (reprise sûre)
   retrieval.py               recherche texte / tableaux / figures / photo, fusion RRF
-  agent.py                   agent LangChain (outils, contexte, sources)
+  agent.py                   agent LangGraph (outils, contexte, sources, pause d'approbation)
+  ticketing.py               outils de maintenance de l'agent, brouillon de ticket, validation humaine
+  profiles.py                profils utilisateurs simulés (rôle, périmètre)
+  maintenance/               serveur MCP, base SQLite, sécurité (jetons), client MCP
   services.py  uploads.py  ui.py  imaging.py
+data/maintenance/seed.json   véhicules, interventions et tickets fictifs
 colab/                       serveur de calcul (code du serveur + notebook)
 ```
 
@@ -97,7 +141,8 @@ colab/                       serveur de calcul (code du serveur + notebook)
 - La détection de tableaux de PyMuPDF manque certains tableaux sans bordures ; les pages concernées restent disponibles comme texte ou comme page-schéma.
 - Mise en page à plusieurs colonnes : l'ordre de lecture peut être imparfait sur certaines pages.
 - L'analyse des figures d'un manuel de 60 pages peut durer plusieurs minutes (une description par image, une seule fois grâce au cache).
-- Pas de reranker ni de seuil d'abstention : la V2 les ajoute (avec la comparaison nDCG@5 / MRR@10).
+- Pas de reranker ni de seuil d'abstention (l'Étape 2 du sujet, affinage d'un reranker avec comparaison nDCG@5 / MRR@10, n'est pas réalisée).
+- V2 : le comportement de Qwen face aux 7 outils (choix des outils, rédaction du brouillon) n'a été vérifié qu'avec un modèle simulé ; les garde-fous décrits plus haut limitent les écarts, mais la qualité réelle est à observer. Le service de maintenance est simulé (SQLite), les profils aussi.
 
 ## Suite du projet
-V2 reranking adapté et analyse d'image structurée · V3 MCP, LangGraph et validation humaine des tickets · V4 bot, sécurité, Docker.
+V3 client de messagerie (Telegram/Discord), vraie authentification, sécurité renforcée, Docker Compose. Optionnel : reranker adapté (Étape 2).

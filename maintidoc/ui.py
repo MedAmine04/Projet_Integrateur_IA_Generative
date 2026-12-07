@@ -68,6 +68,15 @@ html, body, [class*="css"], .stApp { font-family: 'Inter', system-ui, -apple-sys
 
 /* Sources */
 .md-card .thumb { width:100%; height:130px; object-fit:contain; background:#fff; border:1px solid #E3E6EB; border-radius:8px; margin-bottom:.5rem; }
+.md-draft { border:1px solid #D6E0F5; background:#F5F8FF; border-radius:14px; padding:1rem 1.1rem; margin:.6rem 0; }
+.md-draft .h { font-size:.72rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:#1D4ED8; margin-bottom:.4rem; }
+.md-draft .t { font-weight:600; color:#0B1220; margin-bottom:.3rem; }
+.md-draft .d { color:#374151; font-size:.9rem; line-height:1.45; }
+.md-draft .w { margin-top:.6rem; background:#FFFBEB; border:1px solid #FDE68A; color:#7A4B03; border-radius:10px; padding:.45rem .7rem; font-size:.85rem; }
+.md-draft .st { margin-top:.7rem; font-size:.88rem; font-weight:600; }
+.md-draft .st.done { color:#047857; } .md-draft .st.no { color:#B45309; } .md-draft .st.wait { color:#1D4ED8; }
+.md-veh { display:flex; gap:.6rem; align-items:center; background:#F3F4F6; border-radius:12px; padding:.55rem .9rem; margin:.2rem 0 1rem; font-size:.88rem; color:#374151; }
+.md-veh b { color:#0B1220; }
 .md-src-title { font-size:.72rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:#6B7280; margin:.9rem 0 .5rem; }
 .md-card { background:#F9FAFB; border:1px solid #E3E6EB; border-radius:12px; padding:.7rem .8rem; height:100%; }
 .md-card .top { display:flex; align-items:center; gap:.45rem; margin-bottom:.35rem; flex-wrap:wrap; }
@@ -126,3 +135,31 @@ def source_card_html(n: int, hit: dict, snippet_chars: int = 190) -> str:
 def figure_path(hit: dict) -> str | None:
     p = hit.get("image_path")
     return p if p and Path(p).is_file() else None
+
+
+DRAFT_STATUS = {
+    "": ("wait", "En attente de votre décision — rien n'est créé tant que vous n'avez pas approuvé."),
+    "cancelled": ("no", "Brouillon refusé : aucun ticket n'a été créé."),
+    "expired": ("no", "Validation expirée : aucun ticket n'a été créé. Refaites la demande."),
+    "invalid": ("no", "Validation non conforme au contenu affiché : aucun ticket n'a été créé."),
+    "error": ("no", "Le service de maintenance a refusé la création : aucun ticket n'a été créé."),
+}
+
+
+def draft_card_html(draft: dict, outcome: str = "", ticket: dict | None = None) -> str:
+    """Brouillon de ticket tel que l'humain le valide (le contenu affiché est celui que l'approbation engage)."""
+    if outcome == "done" and ticket:
+        cls, status = "done", (f"Ticket {html.escape(ticket['ticket_id'])} "
+                               + ("déjà existant : doublon évité." if ticket.get("duplicate") else "créé."))
+    else:
+        cls, status = DRAFT_STATUS.get(outcome, DRAFT_STATUS["error"])
+    warn = "".join(f'<div class="w">⚠ {html.escape(w)}</div>' for w in draft.get("warnings", []))
+    body = html.escape(draft["description"]).replace("\n", "<br>")
+    return (f'<div class="md-draft"><div class="h">Brouillon de ticket · {html.escape(draft["equipment_id"])}</div>'
+            f'<div class="t">{html.escape(draft["title"])}</div><div class="d">{body}</div>{warn}'
+            f'<div class="st {cls}">{status}</div></div>')
+
+
+def vehicle_html(equipment_id: str, name: str, user: str) -> str:
+    return (f'<div class="md-veh">🚗 <span><b>{html.escape(equipment_id)}</b> · {html.escape(name)}</span>'
+            f'<span style="margin-left:auto">Connecté : <b>{html.escape(user)}</b></span></div>')
