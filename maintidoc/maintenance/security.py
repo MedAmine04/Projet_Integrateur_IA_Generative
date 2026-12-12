@@ -106,3 +106,18 @@ def verify_approval_token(secret: str, token: str, user_id: str, equipment_id: s
     if not hmac.compare_digest(claims["ch"], content_hash(equipment_id, title, description)):
         raise AuthError("le contenu du ticket diffère de celui qui a été approuvé")
     return claims
+
+
+# --------------------------------------------------------------------- jeton de session (client web)
+def issue_session_token(secret: str, user_id: str, version: int, ttl_s: int = 8 * 3600) -> str:
+    """Session du client web. `version` est celle du compte : changer le mot de passe la fait avancer et révoque les sessions."""
+    return _pack(secret, {"typ": "session", "sub": user_id, "ver": version, "exp": int(time.time()) + ttl_s})
+
+
+def verify_session_token(secret: str, token: str) -> tuple[str, int]:
+    claims = _unpack(secret, token)
+    if claims.get("typ") != "session":
+        raise AuthError("type de jeton inattendu")
+    if claims["exp"] < time.time():
+        raise AuthError("session expirée")
+    return claims["sub"], int(claims["ver"])
