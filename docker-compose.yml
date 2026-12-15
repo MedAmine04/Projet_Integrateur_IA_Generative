@@ -1,0 +1,64 @@
+# Lancement :  cp .env.example .env   (remplir les secrets)  puis  docker compose up --build -d
+#   Client web : http://localhost:8501          API : http://localhost:8000 (réservée à la machine locale)
+#   Bot Telegram (optionnel) :  docker compose --profile telegram up -d
+# Comptes et indexation (commandes ponctuelles) :
+#   docker compose run --rm tools scripts/admin.py set-password tech.amrani
+#   docker compose run --rm tools scripts/index.py data/pdfs/mon_guide.pdf      (puis : docker compose restart api)
+x-hardening: &hardening
+  read_only: true
+  tmpfs: ["/tmp"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *hardening
+    build: .
+    env_file: .env                          # seule l'API reçoit le secret de signature et l'accès au serveur de calcul
+    environment: {HOME: /tmp}
+    volumes:
+      - maintidoc_data:/app/artifacts       # index vectoriel, base SQLite, photos, secret généré
+    ports: ["127.0.0.1:8000:8000"]          # local uniquement : ne jamais publier sans TLS ni pare-feu
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  web:
+    <<: *hardening
+    build: .
+    command: ["streamlit", "run", "web_client.py", "--server.port", "8501", "--server.address", "0.0.0.0", "--server.headless", "true"]
+    environment: {HOME: /tmp, MAINTIDOC_API_URL: "http://api:8000"}       # aucun secret : le navigateur passe par l'API
+    ports: ["127.0.0.1:8501:8501"]
+    depends_on:
+      api: {condition: service_healthy}
+
+  bot:
+    <<: *hardening
+    build: .
+    profiles: ["telegram"]
+    command: ["python", "-m", "maintidoc.bot.telegram_bot"]
+    environment:                             # uniquement ce dont le bot a besoin (pas le secret de signature)
+      HOME: /tmp
+      MAINTIDOC_API_URL: "http://api:8000"
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      MAINTIDOC_SERVICE_KEY: ${MAINTIDOC_SERVICE_KEY:-}
+    depends_on:
+      api: {condition: service_healthy}
+
+  tools:                                     # administration et indexation ponctuelles
+    <<: *hardening
+    build: .
+    profiles: ["tools"]
+    entrypoint: ["python"]
+    env_file: .env
+    environment: {HOME: /tmp}
+    volumes:
+      - maintidoc_data:/app/artifacts
+      - ./data/pdfs:/app/data/pdfs:ro
+
+volumes:
+  maintidoc_data:

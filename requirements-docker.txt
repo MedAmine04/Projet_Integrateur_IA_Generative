@@ -1,0 +1,21 @@
+# Dépendances VERSIONNÉES des images Docker (versions vérifiées avec Python 3.13). Pas de torch : les modèles tournent
+# sur le serveur de calcul (Colab). Mise à jour = modifier ici, reconstruire (docker compose build) et revérifier.
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.32
+httpx==0.28.1
+pydantic==2.14.4
+bcrypt==5.0.0
+mcp==2.3.0
+langgraph==1.2.24
+langchain-core==1.8.5
+langchain-ollama==1.2.0
+ollama==0.6.3
+chromadb==1.5.9
+pymupdf==2.2
+pillow==12.3.0
+requests==2.34.2
+numpy==2.5.3
+pandas==3.0.5
+streamlit==1.67.0
+python-telegram-bot==22.8
