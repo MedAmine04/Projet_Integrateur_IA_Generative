@@ -1,4 +1,4 @@
-# MaintiDoc — assistant documentaire de maintenance (V1 : RAG multimodal agentique · V2 : MCP et tickets validés par un humain)
+# MaintiDoc — assistant documentaire de maintenance (V1 RAG multimodal · V2 MCP et tickets validés · V3 API, Telegram, web, Docker)
 
 MaintiDoc répond aux questions des techniciens de maintenance à partir de la documentation technique d'un véhicule ou d'une machine
 (texte, **tableaux**, **schémas et photographies**) et indique pour chaque réponse **le document et la page** qui la justifient.
@@ -91,6 +91,52 @@ flowchart LR
 
 **Utilisation** : aucun nouveau service à lancer — l'application démarre elle-même le serveur MCP (processus `python -m maintidoc.maintenance.server`, par appel, avec le jeton de l'utilisateur). Le secret de signature est généré une fois dans `artifacts/secret.key` (ou fourni par `MAINTIDOC_SECRET`, 16 caractères minimum). Dans l'interface : choisir un profil et un véhicule, puis par exemple « *Le voyant de pression des pneus est allumé, est-ce déjà arrivé ? Prépare un ticket* ».
 
+## V3 — API, bot Telegram, client web, Docker (Étape 4)
+
+```
+ navigateur ──► web (Streamlit)  ──┐  jeton de session (mot de passe)
+ Telegram   ──► bot              ──┼─► API FastAPI ──► agent (V2) ──► serveur MCP (SQLite)
+                 clé de service    │        │               └──────► index Chroma + serveur de calcul (Colab)
+                 + identité liée   ┘        └─ comptes, sessions, limites, audit
+```
+L'API est **le seul composant qui détient l'index, la base de maintenance et le secret de signature**. Le client web et le bot sont de
+simples clients : ils n'ont ni secret, ni accès aux données, ni logique de création de ticket. `app.py` (V1/V2) reste le poste local
+d'indexation et de démonstration.
+
+**Authentification et autorisation**
+- Web : identifiant + mot de passe (bcrypt, 10 caractères minimum), verrouillage 5 min après 5 échecs, jeton de session signé (8 h)
+  **révoqué** dès que le mot de passe change, que le compte est désactivé ou que l'utilisateur demande « Déconnecter tous mes appareils ».
+- Telegram : un compte n'a aucun droit en soi. Il faut le **lier** avec un code à usage unique (15 min) généré depuis le client web
+  (« Lier mon Telegram », après connexion par mot de passe) ou par un administrateur (`scripts/admin.py link-code`), puis `/link CODE`.
+  Essais limités (5 par 10 min). Bot limité aux conversations privées.
+- Rôle et véhicules autorisés sont **relus en base à chaque requête** ; le client ne transmet jamais de droits. Le serveur MCP les
+  revérifie avec un jeton signé (V2).
+- Approbation d'un ticket : l'utilisateur approuve l'**empreinte du brouillon affiché** (bouton ✅ ou `/approve EMPREINTE`) ; l'API
+  refuse si le brouillon a changé, si l'utilisateur est un autre, si le délai de 10 min est dépassé ou si l'approbation est rejouée.
+- Limites : 40 requêtes/min et 10 questions/min par utilisateur, 20 connexions/min, corps de requête ≤ 12 Mo, textes ≤ 2000 caractères,
+  photos re-encodées en JPEG (EXIF supprimé), format et dimensions contrôlés. Documentation OpenAPI désactivée.
+- Journal d'actions (`events` : connexion, liaison, question, approbation) **sans le contenu des messages**.
+
+**Lancement local (sans Docker)**
+```bash
+pip install -r requirements.txt -r requirements-docker.txt     # (ou uniquement requirements-docker.txt)
+cp .env.example .env     # renseigner MAINTIDOC_SECRET, MAINTIDOC_SERVICE_KEY et le bloc Colab
+python scripts/admin.py set-password tech.amrani               # idem pour chaque compte à ouvrir
+python scripts/index.py data/pdfs/mon_guide.pdf                # ou « Préparer le document » dans app.py
+uvicorn maintidoc.api.main:app --port 8000
+MAINTIDOC_API_URL=http://localhost:8000 streamlit run web_client.py --server.port 8501
+TELEGRAM_BOT_TOKEN=... MAINTIDOC_SERVICE_KEY=... python -m maintidoc.bot.telegram_bot
+```
+**Bot Telegram** : créez-le avec @BotFather (`/newbot`), copiez le jeton dans `.env`. Commandes : `/link`, `/vehicles`, `/vehicle ID`,
+`/history`, `/tickets`, `/new`, `/whoami`, texte libre, photo avec légende ; un brouillon de ticket s'affiche avec ✅ / ❌.
+
+**Docker Compose** : `cp .env.example .env`, puis `docker compose up --build -d` (api + web ; ajoutez `--profile telegram` pour le bot).
+Conteneurs sans privilèges, système de fichiers en lecture seule, `cap_drop: ALL`, ports liés à 127.0.0.1, secrets uniquement par `.env`
+(le web n'en reçoit aucun, le bot seulement le jeton Telegram et la clé de service). Données dans le volume `maintidoc_data`.
+Comptes et indexation : `docker compose run --rm tools scripts/admin.py set-password tech.amrani` et
+`docker compose run --rm tools scripts/index.py data/pdfs/mon_guide.pdf` puis `docker compose restart api`.
+**Production** : placer l'API et le web derrière un proxy HTTPS (TLS) ; ne jamais publier les ports tels quels.
+
 ## Installation
 
 ### 1. Serveur de calcul (Google Colab, une fois par session)
@@ -122,7 +168,14 @@ maintidoc/
   ticketing.py               outils de maintenance de l'agent, brouillon de ticket, validation humaine
   profiles.py                profils utilisateurs simulés (rôle, périmètre)
   maintenance/               serveur MCP, base SQLite, sécurité (jetons), client MCP
+  accounts.py                comptes, mots de passe, sessions, liaison Telegram, journal
+  api/                       API FastAPI (app, conversations, point d'entrée)
+  bot/                       logique du bot et adaptateur Telegram
   services.py  uploads.py  ui.py  imaging.py
+web_client.py                client web (Streamlit, via l'API uniquement)
+finetune/                    jeu SFT, évaluation, Modelfile (V4)
+scripts/                     admin.py (comptes), index.py (indexation), diagnostic.py
+Dockerfile  docker-compose.yml  requirements-docker.txt
 data/maintenance/seed.json   véhicules, interventions et tickets fictifs
 colab/                       serveur de calcul (code du serveur + notebook)
 ```
@@ -134,15 +187,3 @@ colab/                       serveur de calcul (code du serveur + notebook)
 - **Pages-schémas rendues en image** : de nombreux schémas sont des tracés vectoriels, non extractibles comme images ; la page est alors capturée (détection automatique).
 - **Indexation idempotente** : le document est identifié par l'empreinte de son contenu ; le réindexer ne duplique rien, les descriptions d'images sont mises en cache, et une erreur ne laisse aucune donnée partielle.
 - **Sources issues des outils** : l'interface n'affiche jamais une page « inventée » par le modèle.
-
-## Limites connues de la V1
-- Le serveur de calcul, les modèles et l'interface complète n'ont pas pu être exécutés ensemble dans l'environnement de développement : la chaîne extraction → indexation → recherche → agent a été vérifiée avec des modèles simulés, l'interface avec un navigateur réel. **Le comportement réel de Qwen et de CLIP (qualité des réponses, temps) est à observer sur votre installation.**
-- Les citations ne sont pas encore **vérifiées par le code** (une réponse peut citer un passage sans le reproduire fidèlement) : c'est l'objet de la V2.
-- La détection de tableaux de PyMuPDF manque certains tableaux sans bordures ; les pages concernées restent disponibles comme texte ou comme page-schéma.
-- Mise en page à plusieurs colonnes : l'ordre de lecture peut être imparfait sur certaines pages.
-- L'analyse des figures d'un manuel de 60 pages peut durer plusieurs minutes (une description par image, une seule fois grâce au cache).
-- Pas de reranker ni de seuil d'abstention (l'Étape 2 du sujet, affinage d'un reranker avec comparaison nDCG@5 / MRR@10, n'est pas réalisée).
-- V2 : le comportement de Qwen face aux 7 outils (choix des outils, rédaction du brouillon) n'a été vérifié qu'avec un modèle simulé ; les garde-fous décrits plus haut limitent les écarts, mais la qualité réelle est à observer. Le service de maintenance est simulé (SQLite), les profils aussi.
-
-## Suite du projet
-V3 client de messagerie (Telegram/Discord), vraie authentification, sécurité renforcée, Docker Compose. Optionnel : reranker adapté (Étape 2).
